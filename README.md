@@ -255,8 +255,9 @@ No agent is needed on it. Every ready-made package ships inside OpenMHP, so this
    It asks what the lab calls the instrument (for example `akta-bay3`) and where it is (*Bay 3,
    purification lab*), so a scientist can say *“use the ÄKTA in bay 3”* and the agent picks the right one.
    Then it asks only what a person knows and checks the answers against the instrument. If the lab has a
-   gateway, paste the line from `mhp gateway pair` when it asks. Its last question installs the background
-   service, so the instrument stays served after a reboot.
+   gateway, paste the line from `mhp gateway pair` when it asks. Then it serves the instrument in the
+   background, now and after every restart, and gives you the prompt back. On Windows it starts with the
+   signed-in user's session, where UNICORN, Empower and FloZF run too; its log is `~/.openmhp/node.log`.
 4. Check it:
    ```bash
    mhp status
