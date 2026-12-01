@@ -212,8 +212,12 @@ def test_results_are_pushed_to_the_agent_without_polling():
     b.call_tool("mhp_method", {"op": "run", "device": dev, "name": "_shared/solvent-screen"})
     u = b.call_tool("mhp_data", {"op": "updates", "device": dev, "signal": "last_result"})
     assert u["updates"] and u["updates"][-1]["value"]["resolution_min"] is not None
-    fin = b.call_tool("mhp_data", {"op": "updates", "device": dev})["updates"]
-    done = [x for x in fin if x["event"] == "jobs/finished"]
+    def finished():
+        return [x for x in b.call_tool("mhp_data", {"op": "updates", "device": dev})["updates"] if x["event"] == "jobs/finished"]
+    end = time.time() + 10
+    while time.time() < end and not finished():
+        time.sleep(0.02)
+    done = finished()
     assert done and done[-1]["method"]["name"] == "solvent-screen" and "chromatogram" in done[-1]["result"]
     from openmhp.mcp_bridge import _cap                                      # bulky results are capped in buffers and logs
     big = _cap({"peaks": [1, 2], "trace": [[i, i * 0.5] for i in range(5000)]})
@@ -223,7 +227,13 @@ def test_results_are_pushed_to_the_agent_without_polling():
               "print(j['result']['resolution_min'], j['method']['version'])")
     res = b.call_tool("mhp_run", {"script": script, "name": "one injection"})
     assert res["ok"], res
-    ev = b.call_tool("mhp_data", {"op": "read", "run": res["run"]["id"], "path": "events.jsonl"})["text"].splitlines()
+    def events():
+        text = b.call_tool("mhp_data", {"op": "read", "run": res["run"]["id"], "path": "events.jsonl"})["text"]
+        return [l for l in text.splitlines() if l.strip()]
+    end = time.time() + 10                          # jobs/finished follows the job's saved record, maybe after the run ended
+    while time.time() < end and not any('"jobs/finished"' in l for l in events()):
+        time.sleep(0.02)
+    ev = events()
     kinds = [json.loads(l)["event"] for l in ev]
     assert "jobs/finished" in kinds and "signals/update" in kinds and all(json.loads(l)["run"] == res["run"]["id"] for l in ev)
     # a plan shows the method next to the step and executes nothing
@@ -231,6 +241,35 @@ def test_results_are_pushed_to_the_agent_without_polling():
     step = [s for s in plan["steps"] if s["kind"] == "invoke"][0]
     assert step["method"]["name"] == "solvent-screen" and step["gate"] == "ok" and step.get("long_running")
     assert b.call_tool("mhp_read", {"device": dev, "names": ["injections_today"]})["values"]["injections_today"] == 2
+
+
+def test_a_run_keeps_its_jobs_finished_event_when_the_record_is_slow_to_save():
+    """A job reads done before its record is saved, and jobs/finished is sent after the save. The run could end
+    in between, and the event was then dropped from its events.jsonl for good."""
+    b = fresh_bridge()
+    dev = "gc-01-sim"
+    drv = b.lab[dev].driver
+    persist, gate = drv._persist_job, threading.Event()
+
+    def held(job):
+        if job.state != "queued":
+            gate.wait(10)
+        return persist(job)
+    drv._persist_job = held
+    res = b.call_tool("mhp_run", {"script": f"d = lab['{dev}']\nwith d:\n    d.run_method('_shared/solvent-screen', {{}})"})
+    assert res["ok"], res                           # the run has ended; its job's record is still being saved
+    log = b.runs.runs[res["run"]["id"]].dir / "events.jsonl"
+    count = lambda: sum('"jobs/finished"' in l for l in log.read_text(encoding="utf-8").splitlines())  # noqa: E731
+    assert count() == 0
+    gate.set()
+    end = time.time() + 10
+    while time.time() < end and not count():
+        time.sleep(0.02)
+    assert count() == 1
+    # someone else's job is not this run's, once the run has ended
+    b.call_tool("mhp_method", {"op": "run", "device": dev, "name": "_shared/solvent-screen"})
+    time.sleep(0.3)
+    assert count() == 1
 
 
 def test_http_devices_push_too():
