@@ -12,6 +12,7 @@ import time
 
 sys.path.insert(0, ".")
 os.environ["OPENMHP_HOME"] = tempfile.mkdtemp()
+os.environ["OPENMHP_NO_SKILL_REFRESH"] = "1"     # never touch the skills installed on this machine
 os.environ["OPENMHP_SIM_TIME_SCALE"] = "0.001"
 
 from openmhp.client import LocalDevice, RemoteError, connect                    # noqa: E402

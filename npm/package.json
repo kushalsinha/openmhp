@@ -1,6 +1,6 @@
 {
   "name": "openmhp-cli",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Open Model Hardware Protocol: run the OpenMHP MCP server and add lab instruments so any AI agent harness can control them safely.",
   "bin": { "openmhp-cli": "bin/openmhp.js", "openmhp": "bin/openmhp.js", "mhp": "bin/mhp.js", "mhp-mcp": "bin/mhp-mcp.js" },
   "files": ["bin", "lib", "README.md"],

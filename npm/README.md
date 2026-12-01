@@ -81,8 +81,10 @@ No agent is needed there.
    mhp status
    ```
 
-`mhp node setup <package>` asks the questions again; `mhp node --service-status` and
-`mhp node --uninstall-service` manage the background service.
+`mhp node status`, `mhp node restart`, `mhp node stop` and `mhp node start` manage the background service, and
+`mhp node setup blaze` changes an instrument's answers (part of its name is enough). An instrument that is running
+a job, in use, or in a fault or e-stop is not restarted without `--force`. `mhp node --uninstall-service` removes
+the service.
 
 Some instrument software needs a 32-bit Python (UNICORN's OPC server, the Empower Toolkit). The runtime is
 made from the first of `python3`, `python` or `py` on PATH, so make that the 32-bit one before the first run.

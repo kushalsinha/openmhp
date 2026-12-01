@@ -482,6 +482,11 @@ def preflight_problems(folders: list[Path], host: str, base: int, check_ports: b
                 if os.name != "nt":      # as the server binds: a node that just stopped leaves closed connections behind
                     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 sock.bind((host, base + i))
+            if os.name != "nt":          # macOS lets that bind succeed beside a listener on every address: ask it
+                with socket.socket() as sock:
+                    sock.settimeout(0.5)
+                    if sock.connect_ex((host, base + i)) == 0:
+                        raise OSError("in use")
         except OSError:
             problems.append(f"port {base + i} (for {folder.name}) is already in use. Is another `mhp node` running? "
                             f"Close it (or `mhp node --service-status`), or start with  --http {base + 100}")

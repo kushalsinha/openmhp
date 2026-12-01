@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, ".")
 os.environ["OPENMHP_HOME"] = tempfile.mkdtemp()
+os.environ["OPENMHP_NO_SKILL_REFRESH"] = "1"     # never touch the skills installed on this machine
 
 from openmhp.client import RemoteError                                      # noqa: E402
 from openmhp.fleet import Fleet                                            # noqa: E402

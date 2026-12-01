@@ -37,8 +37,12 @@ class patched:
             setattr(self.obj, k, v)
 
 
+_bases = iter(range(21000, 60000, 37))
+
+
 def free_base(n=4):
-    for base in range(21000, 60000, 37):
+    """Free ports, and never the same ones twice: nothing holds them between this answer and their use."""
+    for base in _bases:
         socks = []
         try:
             for i in range(n):
@@ -130,7 +134,7 @@ def test_added_and_paired_it_is_on_the_gateway_at_once_and_after_a_restart():
         with patched(S, manager_off=lambda: False, status=lambda: dict(state), install=install, installed_record=lambda: None,
                      _servers=lambda label: [], stop=end, restart=lambda r, b: (end(), install(r, b))[1]):
             out = NS.finish(root, base, lambda prompt, *a: line if "gateway" in prompt else "", said.append)
-            assert out["service"]["ok"] and any("connected as 'bay3'" in x for x in said), said
+            assert (out["service"] or {}).get("ok") and any("connected as 'bay3'" in x for x in said), said
             assert list(gw.nodes["bay3"].devices) == ["wasatch-raman-blaze-01"]
             assert NC.main("stop", [str(root)], base=base, say=said.append) == 0
             assert wait(lambda: not any(NC.served(root, base).values()))
@@ -220,6 +224,14 @@ def test_windows_start_leaves_the_terminals_job_when_it_may():
             patched(S.subprocess, Popen=popen):
         S.subprocess.CREATE_BREAKAWAY_FROM_JOB = 0x01000000
         assert S.start_windows(["python"])["ok"] and len(tried) == 2
+
+
+def test_a_port_another_program_listens_on_is_still_caught():
+    ika = REPO / "supported-devices" / "ika-c-mag-hs7"
+    for host in ("127.0.0.1", "0.0.0.0") if os.name != "nt" else ("127.0.0.1",):
+        with socket.socket() as s:
+            s.bind((host, 0)); s.listen()
+            assert any(p.startswith("port ") for p in NS.preflight_problems([ika], "127.0.0.1", s.getsockname()[1])), host
 
 
 def test_short_names():
