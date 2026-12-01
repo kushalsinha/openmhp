@@ -47,6 +47,7 @@ jobs:
           python tests/test_relay.py
           python tests/test_guide_and_versions.py
           python tests/test_node_add.py
+          python tests/test_bridge_coercion.py
           python tests/test_node_setup.py
           python tests/test_node_control.py
           python tests/test_setup_states.py

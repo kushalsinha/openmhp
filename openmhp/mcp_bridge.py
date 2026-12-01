@@ -30,6 +30,7 @@ from pathlib import Path
 
 import hmac
 import os
+import re
 import secrets
 import uuid
 
@@ -337,6 +338,11 @@ PROMPTS = {
 }
 
 
+# Plain ASCII decimals only: float() and int() also take '1_000', 'nan' and other scripts' digits.
+_NUMBER_TEXT = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
+_INTEGER_TEXT = re.compile(r"[+-]?[0-9]{1,18}")
+
+
 class Bridge:
     """The MCP host side. Trust model: the bridge (host) is trusted; the model is not. The model cannot approve
     confirm-gated operations: the bridge asks a person and binds the answer to the exact request, for direct tool
@@ -364,7 +370,6 @@ class Bridge:
         from .runs import HOME
         self.home = home or (fleet.path.parent if fleet is not None else HOME)
         self._update_told = False
-        self._shapes: dict = {}           # device name -> descriptor-derived coercion table (best effort)
         self._inbox_told = False
         self._skills_told = False
         self.log = RunLog(self.home)
@@ -388,63 +393,57 @@ class Bridge:
         self._pin_packages()
 
     # ---- tools ------------------------------------------------------------
-    def _shape_table(self, device_name: str, dev):
-        """descriptor-derived coercion table for one device, cached:
-        {"settings": {name: type}, "actions": {name: {param: type}}}.
-        Best effort: no descriptor, no coercion - the device gates keep the
-        final word and their truthful errors."""
-        cached = self._shapes.get(device_name)
-        if cached is not None:
-            return cached
+    def _declared_spec(self, dev, kind: str, name) -> dict:
+        """One setting's or action's entry in the device's descriptor, asked for on each call so a reloaded package
+        is never read from memory. Best effort: {} means no coercion, and the device's own refusal stands."""
+        if not isinstance(name, str) or not name:
+            return {}
         try:
-            desc = dev.call("device/describe", {"detail": "full"})
-        except Exception:
-            return None
-        setting_types = {s.get("name"): s.get("type") for s in desc.get("settings") or []
-                         if isinstance(s, dict) and s.get("name")}
-        action_types = {}
-        for act in desc.get("actions") or []:
-            if isinstance(act, dict) and act.get("name"):
-                params = act.get("params") or {}
-                action_types[act["name"]] = {k: p.get("type") for k, p in params.items()
-                                             if isinstance(p, dict) and p.get("type")}
-        shaped = {"settings": setting_types, "actions": action_types}
-        self._shapes[device_name] = shaped
-        return shaped
+            out = dev.call("device/describe", {"select": {kind: [name]}})
+        except Exception:                                  # noqa: BLE001
+            return {}
+        for s in out.get(kind) or []:
+            if isinstance(s, dict) and s.get("name") == name:
+                return s
+        return {}
 
     @staticmethod
     def _coerce_value(typ: str, v):
-        """bring a client-supplied value to its declared type when the form is
-        unambiguous; anything questionable passes through untouched so the
-        device gates still raise their own precise errors."""
-        if typ not in ("number", "boolean", "string", "array"):
-            return v
+        """Bring a client-supplied value to its declared type when the form is unambiguous. Anything questionable
+        passes through untouched, so the device gates still raise their own precise errors."""
         if typ == "array":
-            if isinstance(v, str) and v.strip():
-                return [v.strip()]           # one bare item is a one-item list
-            return v
+            if not isinstance(v, str):
+                return v
+            text = v.strip()
+            if text.startswith("["):
+                try:
+                    parsed = json.loads(text)
+                except (ValueError, RecursionError):
+                    return v
+                return parsed if isinstance(parsed, list) else v
+            # one plain item is a one-item list; text that could be several items is not guessed at
+            return [text] if text and not re.search(r"[\s,;|\[\]{}\"']", text) else v
         if v is None or isinstance(v, (dict, list)):
             return v
         if typ == "number":
-            if isinstance(v, str):
-                try:
-                    return float(v.strip())
-                except ValueError:
-                    return v
+            if isinstance(v, str) and _NUMBER_TEXT.fullmatch(v.strip()):
+                return float(v)
             return v                          # numbers pass; a bool stays wrong on purpose
+        if typ == "integer":
+            if isinstance(v, str) and _INTEGER_TEXT.fullmatch(v.strip()):
+                return int(v)
+            return v
         if typ == "boolean":
             if isinstance(v, str):
                 return {"true": True, "false": False}.get(v.strip().lower(), v)
             if isinstance(v, int) and v in (0, 1):
                 return bool(v)
             return v
-        # string
-        if isinstance(v, bool):
-            return "true" if v else "false"
-        if isinstance(v, int):
-            return str(v)
-        if isinstance(v, float):
-            return str(int(v)) if v.is_integer() else str(v)
+        if typ == "string":
+            if isinstance(v, bool):
+                return "true" if v else "false"
+            if isinstance(v, (int, float)) and abs(v) < 1e15:     # beyond this the digits are not the sender's (nan too)
+                return str(int(v)) if v == int(v) else str(v)
         return v
 
     def call_tool(self, name: str, a: dict):
@@ -491,19 +490,14 @@ class Bridge:
                 names = [names]                  # a bare signal name is not a character list
             return dev.call("signals/read", {"names": names} if names else {})
         if name == "mhp_write":                  # any model-supplied `approved` is ignored
-            value = a.get("value")
-            shapes = self._shape_table(a["device"], dev)
-            if shapes:
-                typ = shapes["settings"].get(a.get("name"))
-                if typ:
-                    value = self._coerce_value(typ, value)
+            value = self._coerce_value(self._declared_spec(dev, "settings", a.get("name")).get("type"), a.get("value"))
             return dev.call("settings/write", {"name": a.get("name"), "value": value, "dryRun": a.get("dryRun") is True})
         if name == "mhp_invoke":
             params = a.get("params") or {}
-            shapes = self._shape_table(a["device"], dev)
-            if shapes and isinstance(params, dict):
-                ptypes = shapes["actions"].get(a.get("name")) or {}
-                params = {k: (self._coerce_value(ptypes[k], v) if k in ptypes else v)
+            if isinstance(params, dict) and params:
+                declared = self._declared_spec(dev, "actions", a.get("name")).get("params")
+                specs = declared if isinstance(declared, dict) else {}
+                params = {k: self._coerce_value(specs[k].get("type"), v) if isinstance(specs.get(k), dict) else v
                           for k, v in params.items()}
             req = {"name": a.get("name"), "params": params, "dryRun": a.get("dryRun") is True}
             for k in ("method", "project", "compound"):        # a saved method in place of params; provenance for the run
