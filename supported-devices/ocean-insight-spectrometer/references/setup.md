@@ -3,9 +3,9 @@
 1. In the Python environment that runs `mhp`: `pip install seabreeze` (python-seabreeze, MIT, by
    Andreas Poehlmann; it bundles the cseabreeze C backend; `pip install seabreeze[pyseabreeze]` adds the
    pure-Python USB backend). python-seabreeze needs numpy.
-2. Run `seabreeze_os_setup` once (installs the udev rules on Linux and the libusb driver on Windows).
-   On Windows the OceanView/OmniDriver driver and the libusb driver compete for the device: the vendor
-   driver must be replaced by the libusb one for seabreeze (the `seabreeze_os_setup` output says how).
+2. Run `seabreeze_os_setup` once (installs the udev rules on Linux and the WinUSB driver on Windows).
+   On Windows the OceanView/OmniDriver driver and the WinUSB driver compete for the device: the vendor
+   driver must be replaced by the WinUSB one for seabreeze (the `seabreeze_os_setup` output says how).
 3. Close OceanView; only one program can hold the spectrometer.
 4. Plug the spectrometer in by USB. Copy `config.example.json` to `config.json`: `serial_number` null takes
    the first spectrometer found; `data_dir` is where the CSV spectra go.

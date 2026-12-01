@@ -1,0 +1,6 @@
+{
+  "vendor_ids": [
+    "0cd5"
+  ],
+  "fix": "Install LabJack's LJM software from labjack.com, which brings the USB driver, and plug the device in again."
+}

@@ -479,7 +479,14 @@ def preflight_problems(folders: list[Path], host: str, base: int, check_ports: b
             continue
         try:
             with socket.socket() as sock:
+                if os.name != "nt":      # as the server binds: a node that just stopped leaves closed connections behind
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 sock.bind((host, base + i))
+            if os.name != "nt":          # macOS lets that bind succeed beside a listener on every address: ask it
+                with socket.socket() as sock:
+                    sock.settimeout(0.5)
+                    if sock.connect_ex((host, base + i)) == 0:
+                        raise OSError("in use")
         except OSError:
             problems.append(f"port {base + i} (for {folder.name}) is already in use. Is another `mhp node` running? "
                             f"Close it (or `mhp node --service-status`), or start with  --http {base + 100}")
@@ -494,7 +501,7 @@ def _default_dir() -> Path:
 # ---- the flow -------------------------------------------------------------------------------------
 def pip_install(pkgs: str, run=None) -> tuple[bool, str]:
     run = run or (lambda argv: subprocess.run(argv, capture_output=True, text=True))
-    r = run([sys.executable, "-m", "pip", "install", *pkgs.split()])
+    r = run([sys.executable, "-m", "pip", "install", *(p.strip('"') for p in pkgs.split())])
     ok = r.returncode == 0
     tail = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
     return ok, (tail[-1] if tail else "")
@@ -532,7 +539,9 @@ def setup_package(folder: Path, ask=default_ask, say=default_say, *, answers: di
             except Unanswered:
                 sim = True
     out["sim"] = sim
-    # 3. the questions
+    # 3. what people call it, and where it is
+    out["id"], out["location"] = ask_identity(folder, ask, say)
+    # 4. the questions
     if not (folder / "config.example.json").is_file():
         out["configured"] = True
         say(f"{name} needs no settings.")
@@ -550,7 +559,8 @@ def setup_package(folder: Path, ask=default_ask, say=default_say, *, answers: di
     kept = [k for k, v in _example(folder).items() if k not in {q.key for q in questions if not q.advanced or all_fields}
             and not isinstance(v, str)]
     say(f"saved {short(folder / 'config.json')}" + (f"   ({', '.join(kept[:5])}{', ...' if len(kept) > 5 else ''} kept at their defaults; edit the file to change them)" if kept else ""))
-    # 4. the proof
+    # 5. the proof
+    from . import usb_check
     while True:
         say("checking ...")
         ok, text = probe(folder, cfg, sim)
@@ -562,6 +572,8 @@ def setup_package(folder: Path, ask=default_ask, say=default_say, *, answers: di
             say(f"  {name} is ready: {text}")
             break
         say(f"  {name} did not answer: {text}")
+        for line in usb_check.diagnose(folder):
+            say(f"    {line}")
         if ask is auto_ask:                         # no person to fix an answer: asking again would loop forever
             say(f"  saved anyway. Check the cable and the values, then  mhp node setup {name}  at a terminal "
                 "(or --set key=value) to check again.")
@@ -579,6 +591,44 @@ def setup_package(folder: Path, ask=default_ask, say=default_say, *, answers: di
             break
         write_config(folder, cfg)
     return out
+
+
+def ask_identity(folder: Path, ask=default_ask, say=default_say) -> tuple[str, str]:
+    """The instrument's name and where it is: how people and agents tell two of the same kind apart. The
+    gateway lists it as <this PC's name>/<name>, and an agent's search reads the location ("the ÄKTA in
+    bay 3"). Enter keeps what the package has. Returns (id, location)."""
+    from .fleet import SAFE_ID
+    from .node_add import _frontmatter, set_identity
+    cur_id, cur_loc = _frontmatter(folder, "id"), _frontmatter(folder, "location")
+    taken = {_frontmatter(p.parent, "id") for p in folder.parent.glob("*/DEVICE.md") if p.parent != folder}
+    new_id = cur_id
+    while True:
+        try:
+            ans = ask("\nWhat does your lab call this instrument? A short name such as akta-bay3; agents and the "
+                      "gateway list it by this name", cur_id).strip().lower().replace(" ", "-")
+        except Unanswered:
+            break
+        ans = ans or cur_id
+        problem = ("use lower-case letters, digits, '.', '_' or '-', starting with a letter or digit"
+                   if not SAFE_ID.match(ans) or ".." in ans else
+                   f"another instrument on this PC is already called {ans}" if ans in taken else None)
+        if problem is None:
+            new_id = ans
+            break
+        say(f"  {problem}")
+        if ask is auto_ask:                         # no person to give another name
+            break
+    try:
+        new_loc = ask("Where is it? Room, bench or bay, such as: Bay 3, purification lab (Enter to leave it "
+                      + ("as it is)" if cur_loc else "blank)"), cur_loc or None).strip()
+    except Unanswered:
+        new_loc = cur_loc
+    new_loc = new_loc or cur_loc
+    if (new_id, new_loc) != (cur_id, cur_loc):
+        set_identity(folder, id=new_id if new_id != cur_id else None, location=new_loc if new_loc != cur_loc else None)
+        if new_id != cur_id and cur_id:
+            say(f"  renamed {cur_id} -> {new_id}")
+    return new_id, new_loc
 
 
 def parse_pair_line(text: str) -> tuple[str, str] | None:
@@ -602,13 +652,23 @@ def finish(root: Path, base: int, ask=default_ask, say=default_say, *, host: str
     joiner = joiner or R.join
     out = {"serve": False, "joined": None, "service": None}
     folders = sorted(p.parent for p in root.glob("*/DEVICE.md"))
+    if svc is S and (S.installed_record() or {}).get("folder") == str(root.resolve()):
+        base = int(S.installed_record().get("http") or base)          # keep the ports this PC's agents already use
     service_here = bool(svc.status().get("installed"))      # it holds the ports now and is restarted below
-    problems = preflight_problems(folders, host, base, check_ports=not service_here)
+    from . import node_control as NC
+    real = svc is S                                         # a test's stand-in starts nothing, so there is nothing to ask
+    stray = real and not S.manager_off() and bool(S._servers(S.LABEL))      # `mhp node` in a window: replaced below
+    if real and not NC.may_stop(root, base, False, say):
+        say("The new instrument is set up, but not served yet. When the work is done:  mhp node restart")
+        return out
+    problems = preflight_problems(folders, host, base, check_ports=not (service_here or stray))
     if problems:
-        say("\nnot serving yet:")
+        say("\nnot served yet:")
         for p in problems:
             say(f"  - {p}")
-        return out
+        # the node skips a package that is not set up, so it must not keep the others from being served
+        if any(p.startswith("port ") for p in problems) or len(problems) == len(folders):
+            return out
     # the gateway
     joined = R.load_node_config()
     if joined:
@@ -644,32 +704,26 @@ def finish(root: Path, base: int, ask=default_ask, say=default_say, *, host: str
             break
         if not out["joined"]:
             say("  (later:  mhp node" + ("" if root == _default_dir() else f" {short(root)}") + " --join https://<gateway>:<port> <code>)")
-    # the service
+    # the service: an instrument PC serves in the background, now and after every restart; the prompt comes back
     st = svc.status()
-    if st.get("installed"):
-        try:
-            go = _yes(ask("\nA background service already runs mhp node on this PC. Restart it so it picks up the new instrument? [Y/n]", "y"))
-        except Unanswered:
-            go = True
-        if go:
-            r = svc.restart(root, base)
-            out["service"] = r
-            say("restarted; the service serves the new instrument now." if r.get("ok") else f"could not restart the service: {r.get('error') or r.get('steps')}")
-            return out
+    if real:
+        if stray:
+            if st.get("installed"):
+                S.stop()
+            NC._stop_processes()
+        NC.link_reset()
+    r = svc.restart(root, base) if st.get("installed") else svc.install(root, base)
+    out["service"] = r
+    if r.get("ok"):
+        say(("restarted the background service; it serves the new instrument now. " if st.get("installed") else
+             "serving in the background: ") + (r.get("note") or "running now, and after every restart.")
+            + (" Agents can find this PC's instruments through the gateway." if out["joined"] and not real else ""))
+        if real and not NC.verify(root, base, say):
+            r["ok"] = False
+        say("  mhp node status | stop | restart;  mhp node setup <name>  changes the answers;  mhp status  checks everything")
     else:
-        try:
-            go = _yes(ask("\nRun in the background from now on, also after reboots? [Y/n]", "y"))
-        except Unanswered:
-            go = False
-        if go:
-            r = svc.install(root, base)
-            out["service"] = r
-            if r.get("ok"):
-                say(f"installed; {r.get('note', 'running')}" + (" Agents can find this PC's instruments through the gateway now." if out["joined"] else ""))
-                say("  (mhp node --service-status  says how it is doing;  mhp node --uninstall-service  removes it)")
-                return out
-            say(f"could not install the service: {r.get('error') or '; '.join(r.get('steps', []))}. Serving in this window instead.")
-    out["serve"] = True
+        say(f"could not set up the background service: {r.get('error') or '; '.join(r.get('steps', []))}")
+        say("  to serve from this window instead (Ctrl+C stops it):  mhp node" + ("" if root == _default_dir() else f" {short(root)}"))
     return out
 
 
@@ -691,7 +745,7 @@ def interactive(yes: bool = False, no_setup: bool = False) -> bool:
 
 def run(folders: list[Path], root: Path, base: int, *, yes: bool = False, sets: list[str] | None = None, all_fields: bool = False,
         no_pip: bool = False, ask=None, say=default_say, **kw) -> int | str:
-    """Set up each folder, then finish. Returns 0, 1, or 'serve:<dir>' when the node should start in this window."""
+    """Set up each folder, then finish: the background service serves them. Returns 0 once it does, else 1."""
     answers = {}
     for s in sets or []:
         k, _, v = s.partition("=")
@@ -709,7 +763,15 @@ def run(folders: list[Path], root: Path, base: int, *, yes: bool = False, sets: 
     except KeyboardInterrupt:
         say("\nstopped. Run  mhp node setup  to continue later.")
         return 1
-    return f"serve:{root}" if fin["serve"] and ask is not auto_ask else 0
+    return 0 if (fin.get("service") or {}).get("ok") else 1
+
+
+def match_folders(folders: list[Path], name: str) -> list[Path]:
+    """The package a person means: its folder or the name their lab gave it, else a part of either ("blaze")."""
+    from .node_add import _frontmatter
+    key, names = name.lower(), {f: (f.name.lower(), _frontmatter(f, "id").lower()) for f in folders}
+    return ([f for f in folders if f.name.lower() == key] or [f for f, n in names.items() if n[1] == key]
+            or [f for f, n in names.items() if any(key in x for x in n)])
 
 
 def main(args: list[str], root: Path | None = None, base: int = 18900, **opts) -> int | str:
@@ -719,10 +781,15 @@ def main(args: list[str], root: Path | None = None, base: int = 18900, **opts) -
     root = Path(args[1]).expanduser() if len(args) > 1 else Path(root) if root else default_dir()
     folders = sorted(p.parent for p in root.glob("*/DEVICE.md"))
     if name:
-        folders = [f for f in folders if f.name == name]
-        if not folders:
-            print(f"no package named {name} in {short(root)}. `mhp node add {name}` puts it there.", file=sys.stderr)
+        found = match_folders(folders, name)
+        if len(found) > 1:
+            print(f"{name} could be: {', '.join(f.name for f in found)}. Which one?  mhp node setup <name>", file=sys.stderr)
             return 1
+        if not found:
+            here = f" Here: {', '.join(f.name for f in folders)}." if folders else ""
+            print(f"no package named {name} in {short(root)}.{here} `mhp node add {name}` puts it there.", file=sys.stderr)
+            return 1
+        folders = found
     if not folders:
         print(f"no device packages in {short(root)}. Add one with:  mhp node add <package>", file=sys.stderr)
         return 1
