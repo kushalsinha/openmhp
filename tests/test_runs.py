@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 sys.path.insert(0, ".")
 os.environ["OPENMHP_HOME"] = tempfile.mkdtemp()
@@ -277,7 +278,7 @@ def test_update_notice_reaches_the_agent_once():
     (U.home() / "launcher").write_text("npm\n", encoding="utf-8")
     try:
         assert U.node_upgrade_command("/lab/devices", True, python=str(npx_py)) == \
-            "npm install -g openmhp-cli@latest && mhp node /lab/devices --install-service"
+            f"npm install -g openmhp-cli@latest && mhp node {Path('/lab/devices').resolve()} --install-service"   # Windows adds a drive
         assert U.launcher_kind() == "npm"
     finally:
         (U.home() / "launcher").unlink()
