@@ -135,7 +135,11 @@ def test_from_a_plain_english_request_to_a_finished_run():
     # the answer goes back; a charter and a preview come out
     assert gw_cmd(f"mhp-gw answer {rid} q1", "30 C for an hour")[0] == GW.OK
     code, ans = gw_cmd(f"mhp-gw wait {rid} --since {since} --timeout 40")
-    wait_until(lambda: sup.record(rid).state == "waiting_approval", what="the charter")
+    # the state changes first; the notes, the preview and what `show` reads follow. The planner's last log line
+    # comes after its proposal is answered, when all of them are in place.
+    def proposals():
+        return sum("finish_as_planner" in e for e in lines(pub / "plan" / "agent.log"))
+    wait_until(lambda: proposals() == 1 and sup.record(rid).state == "waiting_approval", what="the charter")
     assert (pub / "preview" / "sample.csv").is_file() and "Synthetic" in (pub / "preview" / "README.md").read_text()
     assert "max 99 C" in (pub / "plan-notes.md").read_text()
     log = lines(pub / "plan" / "agent.log")
@@ -146,7 +150,7 @@ def test_from_a_plain_english_request_to_a_finished_run():
 
     # the scientist asks for a change: the planner revises
     assert gw_cmd(f"mhp-gw message {rid} please cap it at 60 C")[0] == GW.OK
-    wait_until(lambda: sup.record(rid).state == "waiting_approval" and sup.record(rid).doc.get("charter_digest") != first_digest,
+    wait_until(lambda: proposals() == 2 and sup.record(rid).state == "waiting_approval" and sup.record(rid).doc.get("charter_digest") != first_digest,
                what="a revised charter")
     code, ans = gw_cmd(f"mhp-gw show {rid}")
     assert "4 to 60" in ans["charter"]

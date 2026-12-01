@@ -570,7 +570,10 @@ class Bridge:
         # 2. runs that touched this device get it in their own events.jsonl
         for rid, devs in list(self._run_devices.items()):
             run = self.runs.runs.get(rid)
-            if device in devs and run is not None and run.state == "running":
+            # jobs/finished is sent after the job's record is saved, so the run that started the job may
+            # already have seen it done and ended. The event is still that run's.
+            own_finish = m == "jobs/finished" and params["job"].get("owner") == f"run-{rid}"
+            if device in devs and run is not None and (run.state == "running" or own_finish):
                 try:
                     with open(run.dir / "events.jsonl", "a", encoding="utf-8") as f:
                         f.write(json.dumps({**rec, "run": rid}, default=str) + "\n")
