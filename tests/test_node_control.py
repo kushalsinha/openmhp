@@ -228,10 +228,18 @@ def test_windows_start_leaves_the_terminals_job_when_it_may():
 
 def test_a_port_another_program_listens_on_is_still_caught():
     ika = REPO / "supported-devices" / "ika-c-mag-hs7"
-    for host in ("127.0.0.1", "0.0.0.0") if os.name != "nt" else ("127.0.0.1",):
-        with socket.socket() as s:
-            s.bind((host, 0)); s.listen()
-            assert any(p.startswith("port ") for p in NS.preflight_problems([ika], "127.0.0.1", s.getsockname()[1])), host
+
+    class BindAlwaysWorks(socket.socket):           # as on macOS, beside a listener on every address
+        def bind(self, address):
+            pass
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); s.listen()
+        port = s.getsockname()[1]
+        caught = lambda: any(p.startswith("port ") for p in NS.preflight_problems([ika], "127.0.0.1", port))   # noqa: E731
+        assert caught()
+        if os.name != "nt":                         # Windows relies on the bind alone
+            with patched(NS.socket, socket=BindAlwaysWorks):
+                assert caught()
 
 
 def test_short_names():
