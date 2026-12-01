@@ -264,11 +264,12 @@ def test_finish_pairs_with_the_gateway_and_installs_the_service():
             assert s.heard("mhp node")
         finally:
             relay.load_node_config = real_load
-        # a package that is not set up stops the flow before the gateway is mentioned
+        # nothing set up: the flow stops before the gateway is mentioned (one that is ready is served: test_node_control.py)
+        shutil.rmtree(folder)
         _copy("globalfia-flopro-sampler", root)
         s = Script()
         out = NS.finish(root, base, s.ask, s.say, joiner=joiner, svc=fake_svc)
-        assert not out["serve"] and s.heard("not serving yet") and s.heard("mhp node setup globalfia-flopro-sampler") and not s.prompts
+        assert not out["serve"] and s.heard("not served yet") and s.heard("mhp node setup globalfia-flopro-sampler") and not s.prompts
         assert NS.parse_pair_line("ab12-cd34 https://gw.lab.local/") == ("https://gw.lab.local", "ab12-cd34")
         assert NS.parse_pair_line("https://gw.lab.local") is None
 

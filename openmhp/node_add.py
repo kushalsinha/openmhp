@@ -112,6 +112,17 @@ def available() -> list[dict]:
     return sorted(registry.load(), key=lambda e: e.get("name", ""))
 
 
+def full_name(name: str) -> str:
+    """The package a short name means, when only one fits: blaze -> wasatch-raman-blaze."""
+    names = [e.get("name", "") for e in available()]
+    if name in names or not name.strip():
+        return name
+    hits = [n for n in names if name.lower() in n.split("-")]
+    if len(hits) > 1:
+        raise LookupError(f"{name} could be: {', '.join(hits)}. Which one?  mhp node add <package>")
+    return hits[0] if hits else name
+
+
 def lookup(name: str) -> dict:
     for e in available():
         if e.get("name") == name:
@@ -186,7 +197,7 @@ def pip_lines(folder: Path) -> list[str]:
     for md in sorted(folder.rglob("*.md")):
         for m in re.finditer(r"pip install ((?:\"[^\"]+\"|[\w\[\],.=<>~-]+)(?: (?:\"[^\"]+\"|[\w\[\],.=<>~-]+))*)", md.read_text(encoding="utf-8", errors="replace")):
             pkgs = [p for p in m.group(1).split() if p != "openmhp" and not p.startswith('"openmhp')]
-            if pkgs and " ".join(pkgs) not in out:
+            if any(not p.startswith("-") for p in pkgs) and " ".join(pkgs) not in out:
                 out.append(" ".join(pkgs))
     return out
 
@@ -202,6 +213,8 @@ def add(name: str, dest_dir: Path | str | None = None, source: str | Path | None
     dest_dir = Path(dest_dir or default_dir()).expanduser()
     source = str(source) if source is not None else None
     entry = None
+    if source is None:
+        name = full_name(name)
     if source is None or source.startswith("github:"):
         entry = lookup(name) if not (source or "").startswith("github:") else {"name": name, "target": source}
         target = entry["target"]

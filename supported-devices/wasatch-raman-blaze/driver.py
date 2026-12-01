@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import json
 import pathlib
+import sys
 import time
 
 from openmhp.driver import DeviceFault, Driver, InvalidValue, Job
@@ -17,6 +18,22 @@ def load_config() -> dict:
     return json.loads(p.read_text()) if p.is_file() else {}
 
 
+def _serial(device_id) -> str | None:
+    """The serial number Wasatch.PY read from USB, when it could."""
+    return getattr(device_id, "serial_number", None) or None
+
+
+def _find() -> list:
+    """The spectrometers Wasatch.PY sees. Its bus search logs every USB failure and answers an empty list, so a
+    missing driver library looks the same as no instrument: ask for the library first, and say which it is."""
+    from wasatch.WasatchBus import WasatchBus
+    if sys.platform == "win32":
+        import usb.backend.libusb0 as libusb0
+        if libusb0.get_backend() is None:
+            raise DeviceFault("the libusb0 USB driver that Wasatch.PY needs is not installed (it comes with ENLIGHTEN)")
+    return list(WasatchBus().device_ids)
+
+
 def _unwrap(r):
     """Newer Wasatch.PY wraps results in a SpectrometerResponse with .data."""
     return getattr(r, "data", r) if type(r).__name__ == "SpectrometerResponse" else r
@@ -27,9 +44,8 @@ class WasatchBackend:
         self.cfg = cfg
 
     def open(self) -> None:
-        from wasatch.WasatchBus import WasatchBus
         from wasatch.WasatchDevice import WasatchDevice
-        ids = list(WasatchBus().device_ids)
+        ids = _find()
         if not ids:
             raise DeviceFault("no Wasatch spectrometer found on USB")
         want = self.cfg.get("serial_number")
@@ -195,18 +211,20 @@ class BlazeRaman(Driver):
         if what != "spectrometers":
             return []
         try:
-            from wasatch.WasatchBus import WasatchBus
-        except ImportError:
+            return [s for s in map(_serial, _find()) if s]      # what open() compares with; not the USB address
+        except (ImportError, DeviceFault):
             return []
-        return [str(d) for d in WasatchBus().device_ids]
 
     @classmethod
     def probe(cls, cfg: dict) -> str:
         try:
-            from wasatch.WasatchBus import WasatchBus
-        except ImportError:
-            raise DeviceFault("wasatch is not installed (pip install wasatch)") from None
-        ids = [str(d) for d in WasatchBus().device_ids]
+            ids = _find()
+        except ImportError as e:
+            raise DeviceFault(f"{e.name or 'wasatch'} is not installed in this Python (pip install wasatch)") from None
         if not ids:
             raise DeviceFault("no Wasatch spectrometer found on USB (is ENLIGHTEN closed?)")
-        return f"{len(ids)} spectrometer(s) on USB: {', '.join(ids)}"
+        want = cfg.get("serial_number")
+        seen = [_serial(d) or str(d) for d in ids]
+        if want and all(map(_serial, ids)) and want not in seen:
+            raise DeviceFault(f"spectrometer {want!r} is not among those on USB: {', '.join(seen)}")
+        return f"{len(ids)} spectrometer(s) on USB: {', '.join(seen)}"

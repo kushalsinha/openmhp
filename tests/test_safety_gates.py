@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, ".")
 os.environ["OPENMHP_HOME"] = tempfile.mkdtemp(prefix="openmhp-safety-tests-")
+os.environ["OPENMHP_NO_SKILL_REFRESH"] = "1"     # never touch the skills installed on this machine
 HOME = Path(os.environ["OPENMHP_HOME"])
 
 from openmhp import client as C                                                 # noqa: E402
