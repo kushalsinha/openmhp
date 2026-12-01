@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Requires Python 3.10+ and the openmhp package (npx -y openmhp-cli@latest setup, or pip install -U openmhp). No hardware needed to write and validate the package.
 metadata:
   author: openmhp
-  version: "0.7"
+  version: "0.8"
 ---
 
 # Onboard a device to OpenMHP
@@ -196,10 +196,10 @@ mhp http://localhost:18921 invoke <action> --dry-run
 Register the folder in the lab's directory manifest or `mhp-mcp` arguments, and hand the owner
 DEVICE.md to review. Changing a limit later is a code review, not a runtime action. The CLI lab
 and a running `mhp-mcp` bridge are separate processes, so editing package files is not enough:
-with the CLI lab, `mhp lab accept <id>` re-records the manifest after an edit and the bridge
-picks it up on reload or restart; without the accept, the bridge refuses the changed package
-(`PackageChanged`). In this build (0.12.0+mimi.1) `mhp validate` and `mhp inclusion` choke on the
-`pkg:` prefix — pass the bare absolute path instead.
+with the CLI lab, the owner runs `mhp lab accept <id>` after reviewing an edit, and the bridge picks
+it up on reload or restart; until then the bridge refuses the changed package (`PackageChanged`).
+Accepting is the owner's decision, so do not run it for them. `mhp validate` and `mhp inclusion`
+take a plain folder path, without the `pkg:` prefix.
 
 ## Step 7. Check it the way the repository checks it
 

@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Requires Python 3.10+ and openmhp. Vendor client libraries (sila2, pylabrobot, asyncua or opcua, rclpy) are needed only at run time on the machine that talks to the hardware.
 metadata:
   author: openmhp
-  version: "0.3"
+  version: "0.4"
 ---
 
 # Bring a fleet under OpenMHP

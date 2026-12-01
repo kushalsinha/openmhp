@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Needs an MCP connection to an mhp-mcp bridge (stdio or HTTP). Works in any harness that supports MCP tools.
 metadata:
   author: openmhp
-  version: "0.6"
+  version: "0.7"
 ---
 
 # Operating hardware through OpenMHP
@@ -126,10 +126,13 @@ print(j["result"])
   made it. The holder is a random session id (`client-…`), not the name passed to connect(); and
   within one process every connect() to the same package shares one driver instance, so a second
   connect() of your own counts as "another client". Reads never need a lease.
-  On `leased to another client`: get the holder from the error data. Same process: find the old
-  Device among live objects (match by display name) and call `release()` on it — that stops the
-  heartbeat. A long-lived bridge holds its own leases: `mhp_lab op='release'` hands them back.
-  Otherwise the lease dies only when the holder process does (TTL expires once heartbeats stop).
+  On `leased to another client`: the holder in the error data may be a colleague or another run
+  that is using the instrument now. Release only a lease you took: call `release()` on the Device
+  your own code opened and still holds a variable for, or `mhp_lab op='release'` for leases this
+  bridge took. Never search the process for other clients' Device objects to release; that takes
+  the instrument from whoever is using it, past the person who has to approve a forced release.
+  If it is not yours, or you cannot tell, report the holder and wait, or ask the person. A lease
+  whose process has ended expires by itself after its TTL.
 - **Report** what you read, not what you intended. "Block reached 95.0 °C at 14:02" beats
   "started the protocol".
 
