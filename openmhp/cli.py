@@ -204,7 +204,7 @@ def main(argv=None):
             if not a.install_service:
                 from . import node_control as NC
                 rec = svc.installed_record() or {}
-                at, first = Path(rec.get("folder") or root), int(rec.get("http") or base)
+                at, first = rec.get("folder") or root, int(rec.get("http") or base)
                 if not NC.may_stop(at, first, a.force):
                     print("Paired. The node connects to the gateway after:  mhp node restart", file=sys.stderr)
                     return 1
