@@ -1,0 +1,10 @@
+{
+  "vendor_ids": [
+    "24aa"
+  ],
+  "windows_drivers": [
+    "libusb0"
+  ],
+  "library": "libusb0",
+  "fix": "Install Wasatch's ENLIGHTEN, which brings the libusb0 driver (needs an administrator), unplug the spectrometer and plug it in again, close ENLIGHTEN, then check again. WinUSB does not work here: Wasatch.PY uses libusb0 on Windows. If it still has another driver, choose libusb-win32 for it in Zadig."
+}

@@ -1,0 +1,6 @@
+{
+  "vendor_ids": [
+    "1313"
+  ],
+  "fix": "Install NI-VISA (ni.com), which brings the USB driver for this kind of instrument. Without NI-VISA: use Zadig to give the device the WinUSB driver (needs an administrator; the maker's own program may then not see it), and pip install libusb-package. Close Thorlabs Optical Power Monitor."
+}

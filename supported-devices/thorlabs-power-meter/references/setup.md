@@ -2,7 +2,7 @@
 
 ## What to install
 
-- `pip install pyvisa pyvisa-py pyusb` on the serving PC. The console is a USBTMC device:
+- `pip install pyvisa pyvisa-py pyusb libusb-package` on the serving PC. The console is a USBTMC device:
   - Linux: add a udev rule so the user can open it (`SUBSYSTEM=="usb", ATTRS{idVendor}=="1313",
     MODE="0666"`), replug, and `python -m pyvisa.shell` should list
     `USB0::0x1313::0x8078::P00xxxxx::INSTR`.

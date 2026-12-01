@@ -53,64 +53,53 @@ hardwired e-stops, PLC safety logic, and lab procedures; it does not replace the
 
 ## Try it in five minutes
 
-No hardware needed. You need Python 3.10+ and an agent such as Claude Code or Codex. Install one of two
-ways; both give the same result.
+No hardware needed. You need Python 3.10+ and an agent such as Claude Code or Codex.
 
-**With pip** (Python only):
+1. Install OpenMHP, one of two ways. Both give the same `mhp` commands, so every command below and in
+   the guides works either way.
 
-```bash
-pip install -U "openmhp[all]"
-```
+   With pip:
+   ```bash
+   pip install -U "openmhp[all]"
+   ```
+   Or with npm (Node.js 18+; it keeps its own Python environment in `~/.openmhp`):
+   ```bash
+   npm install -g openmhp-cli
+   ```
+   If your shell then says `mhp: command not found` after pip, pip installed into a different Python than
+   the one on your PATH. Install with `python3 -m pip install -U "openmhp[all]"` instead; with pyenv, run
+   `pyenv rehash` afterwards. If pip refuses with `externally-managed-environment` (Homebrew or system
+   Python), use [pipx](https://pipx.pypa.io): `pipx install "openmhp[all]"`, or use npm.
+2. Install the Agent Skills into the harnesses on this machine:
+   ```bash
+   mhp skills install
+   ```
+3. Register the MCP server with your agent. For Claude Code:
+   ```bash
+   claude mcp add --scope user openmhp -- mhp-mcp
+   ```
+   Any other harness takes `{"mcpServers": {"openmhp": {"command": "mhp-mcp"}}}`.
+4. Add two simulated instruments, a thermocycler and a plate-handling arm:
+   ```bash
+   mhp lab demo
+   ```
+5. Restart your agent and ask:
+   ```text
+   Find a thermocycler, show me its operating instructions, and rehearse a
+   3-cycle PCR at 95/58/72 °C before running it.
+   ```
+   Ask for a 200 °C setpoint too: the driver refuses it and returns the allowed range.
 
-```bash
-mhp skills install
-```
-
-If your shell then says `mhp: command not found`, pip installed into a different Python than the one on
-your PATH. Install with `python3 -m pip install -U "openmhp[all]"` instead; with pyenv, run `pyenv rehash`
-afterwards. If pip refuses with `externally-managed-environment` (Homebrew or system Python), use
-[pipx](https://pipx.pypa.io): `pipx install "openmhp[all]"`.
-
-Register the MCP server with your agent. For Claude Code:
-
-```bash
-claude mcp add --scope user openmhp -- mhp-mcp
-```
-
-Any other harness takes `{"mcpServers": {"openmhp": {"command": "mhp-mcp"}}}`. Then add two simulated
-instruments, a thermocycler and a plate-handling arm:
-
-```bash
-mhp lab demo
-```
-
-**With npx** (needs Node.js 18+ as well): one command installs everything and registers the MCP server with
-Claude Code and Codex.
-
-```bash
-npx -y openmhp-cli@latest setup
-```
-
-```bash
-npx -y openmhp-cli@latest demo
-```
-
-**Then restart your agent and ask:**
-
-```text
-Find a thermocycler, show me its operating instructions, and rehearse a
-3-cycle PCR at 95/58/72 °C before running it.
-```
-
-Ask for a 200 °C setpoint too: the driver refuses it and returns the allowed range. To check the install
-at any time:
+To check the install at any time:
 
 ```bash
 mhp status
 ```
 
-(With npx: `npx -y openmhp-cli@latest mhp status`.) It shows each part of this machine's setup, its state, and
-the exact command for anything that needs doing.
+It shows each part of this machine's setup, its state, and the exact command for anything that needs doing.
+
+Rather not install anything? `npx -y openmhp-cli@latest setup` does steps 2 and 3 (for Claude Code and
+Codex), and `npx -y openmhp-cli@latest mhp <command>` runs any `mhp` command.
 
 ## What you can ask for
 
@@ -185,10 +174,9 @@ You need the gateway when the lab network is closed to the outside (instrument P
 is opened inbound), or when scientists hand whole experiments to the lab. On an open lab network, agent
 machines find instrument PCs directly.
 
-Two rules avoid most surprises: start npx as `npx -y openmhp-cli@latest`, and pip as `pip install -U`.
-Plain `npx openmhp-cli` reuses whatever version npx cached the first time, and plain `pip install` keeps
-whatever version is already installed. Installed with npx, run each `mhp ...` command below as
-`npx -y openmhp-cli@latest mhp ...`: the launcher keeps its own copy and does not put `mhp` on your PATH.
+Install each machine with `pip install -U ...` or `npm install -g openmhp-cli`; every `mhp` command below
+is the same either way. Always give pip the `-U`: plain `pip install` keeps whatever version is already
+installed.
 
 ### 1. Lab gateway (the operator, once)
 
@@ -224,9 +212,11 @@ reach.
 
 Then pair each machine. Every code works once.
 
-- **For each instrument PC**, print a code (valid 15 minutes) and the line to paste there:
+- **For each instrument PC**, print a code (valid 15 minutes) and the line to paste there. Naming the PC
+  sets how agents and scientists see its instruments, here `purif-bay3/<instrument>`; without a name it
+  joins under its computer name:
   ```bash
-  mhp gateway pair
+  mhp gateway pair purif-bay3
   ```
 - **For each scientist**, print a code (valid 1 hour) and send it to them in chat. Naming them sets their
   folder on the gateway, so they type no name:
@@ -246,9 +236,13 @@ Guide: [Gateway and relay](https://openmhp.com/gateway).
 
 No agent is needed on it. Every ready-made package ships inside OpenMHP, so this needs no web or git access.
 
-1. Install OpenMHP:
+1. Install OpenMHP, with pip:
    ```bash
    pip install -U "openmhp[node]"
+   ```
+   or with npm:
+   ```bash
+   npm install -g openmhp-cli
    ```
 2. List the ready-made packages:
    ```bash
@@ -258,30 +252,47 @@ No agent is needed on it. Every ready-made package ships inside OpenMHP, so this
    ```bash
    mhp node add waters-empower-hplc
    ```
-   It asks only what a person knows and checks the answers against the instrument. If the lab has a
-   gateway, paste the line from `mhp gateway pair` when it asks. Its last question installs the background
-   service, so the instrument stays served after a reboot.
+   It asks what the lab calls the instrument (for example `akta-bay3`) and where it is (*Bay 3,
+   purification lab*), so a scientist can say *“use the ÄKTA in bay 3”* and the agent picks the right one.
+   Then it asks only what a person knows and checks the answers against the instrument. If the lab has a
+   gateway, paste the line from `mhp gateway pair` when it asks. Then it serves the instrument in the
+   background, now and after every restart, and gives you the prompt back. On Windows it starts with the
+   signed-in user's session, where UNICORN, Empower and FloZF run too; its log is `~/.openmhp/node.log`.
 4. Check it:
    ```bash
    mhp status
    ```
 
-With Node instead of pip: `npx -y openmhp-cli@latest node add waters-empower-hplc`. For an instrument not on
-the list, tell your agent *“Onboard my IKA hotplate. I have the manual.”* Guides:
+Two instruments of the same kind on one PC (UNICORN's System1 and System2, say) each need a name of their
+own. Add the second one under its own name:
+
+```bash
+mhp node add cytiva-akta-avant --as akta-2
+```
+
+Everyday commands on an instrument PC:
+
+```bash
+mhp node status             # is it running, and connected to the gateway?
+mhp node restart            # or: mhp node stop, mhp node start
+mhp node setup blaze        # change an instrument's answers; part of its name is enough
+```
+
+Adding, pairing and restarting wait until the instruments answer and the gateway has accepted this PC, and say
+so. An instrument that is running a job, in use, or in a fault or e-stop is not restarted without `--force`.
+When a USB instrument is not found, setup says whether Windows has no driver for it or the wrong one.
+
+For an instrument not on the list, tell your agent *“Onboard my IKA hotplate. I have the manual.”* Guides:
 [Add an instrument](https://openmhp.com/add-a-device), [Lab nodes](https://openmhp.com/lab-nodes).
 
 ### 3. Scientist's machine (once per scientist)
 
-1. Install OpenMHP as in [Try it in five minutes](#try-it-in-five-minutes) (pip, `mhp skills install` and
-   the MCP server; or `npx -y openmhp-cli@latest setup`).
+1. Install OpenMHP, the skills and the MCP server: steps 1 to 3 of
+   [Try it in five minutes](#try-it-in-five-minutes).
 2. Join the lab gateway with the code the operator sent. Use the gateway's address with its port, as
    `mhp gateway status` prints it:
    ```bash
    mhp agent --join https://gw.office:8443 <code>
-   ```
-   Installed with npx:
-   ```bash
-   npx -y openmhp-cli@latest join https://gw.office:8443 <code>
    ```
    It shows the gateway's certificate fingerprint. **Stop if it differs from what the operator's
    `pair-agent` printed.** If the operator ran `pair-agent` without a name, add `--name alice`: the name
@@ -345,16 +356,16 @@ The story behind it: [Experiment flow](https://openmhp.com/experiment-flow).
 
 ### Updating
 
-On an agent machine:
+On an agent machine, installed with pip:
 
 ```bash
 pip install -U "openmhp[all]" && mhp skills install
 ```
 
-Installed with npx:
+Installed with npm:
 
 ```bash
-npx -y openmhp-cli@latest update
+npm install -g openmhp-cli@latest && openmhp update
 ```
 
 Then restart the agent. Instrument PCs never update themselves; see

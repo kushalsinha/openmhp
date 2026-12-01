@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, ".")
 os.environ["OPENMHP_HOME"] = tempfile.mkdtemp(prefix="openmhp-watch-")
+os.environ["OPENMHP_NO_SKILL_REFRESH"] = "1"     # never touch the skills installed on this machine
 os.environ["OPENMHP_LAB_ROOT"] = str(Path(os.environ["OPENMHP_HOME"]) / "lab")
 os.environ["OPENMHP_RESULTS"] = str(Path(os.environ["OPENMHP_HOME"]) / "results")
 os.environ["OPENMHP_NO_UPDATE_CHECK"] = "1"
