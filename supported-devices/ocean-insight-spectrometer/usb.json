@@ -1,0 +1,10 @@
+{
+  "vendor_ids": [
+    "2457",
+    "0999"
+  ],
+  "windows_drivers": [
+    "WinUSB"
+  ],
+  "fix": "Run  seabreeze_os_setup  as an administrator in this Python environment, unplug the spectrometer and plug it in again. It gives the spectrometer the WinUSB driver; OceanView may then no longer find it."
+}

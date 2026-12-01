@@ -185,8 +185,12 @@ def start_windows(argv: list[str], label: str = LABEL) -> dict:
         steps.append(f"stopped the running copy (pid {pid})" if stop_process(pid) else f"could not stop pid {pid}")
     flags = sum(getattr(subprocess, f, 0) for f in ("DETACHED_PROCESS", "CREATE_NEW_PROCESS_GROUP", "CREATE_NO_WINDOW"))
     try:
-        p = subprocess.Popen(windowless(argv), creationflags=flags, close_fds=True, cwd=str(Path.home()),
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        kw = dict(close_fds=True, cwd=str(Path.home()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL)
+        try:            # out of the terminal's job object, which may end everything in it when the terminal closes
+            p = subprocess.Popen(windowless(argv), creationflags=flags | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0), **kw)
+        except PermissionError:                        # the job does not allow leaving it
+            p = subprocess.Popen(windowless(argv), creationflags=flags, **kw)
     except OSError as e:
         return {"ok": False, "steps": steps, "error": f"could not start it: {type(e).__name__}: {e}"}
     steps.append(f"started in the background (pid {p.pid})")
@@ -326,6 +330,25 @@ def uninstall() -> dict:
     return result
 
 
+def stop() -> dict:
+    """Stop the installed node until the next login (or `mhp node start`). It stays installed."""
+    system, path, result = platform.system(), target_path(), {"ok": True, "steps": []}
+    try:
+        if system == "Windows":
+            if not manager_off():
+                for pid, _ in _servers(LABEL):
+                    ok = stop_process(pid)
+                    result["steps"].append(f"stopped pid {pid}" if ok else f"could not stop pid {pid}")
+            return result
+        cmd = ["systemctl", "--user", "stop", f"{LABEL}.service"] if system == "Linux" else ["launchctl", "unload", str(path)]
+        r = _manage(cmd, capture_output=True, text=True, timeout=60)
+        result["ok"] = r.returncode == 0
+        result["steps"].append(" ".join(cmd) + (": ok" if result["ok"] else f": {r.stderr.strip()[:200]}"))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        result.update(ok=False, error=f"{type(e).__name__}: {e}")
+    return result
+
+
 def restart(packages_dir: str | Path, http_base: int) -> dict:
     """Re-install the service so a running node picks up new packages: uninstall, then install."""
     u = uninstall()
@@ -462,7 +485,7 @@ def _split_windows(cmd: str) -> list[str]:
 def _servers(label: str) -> list[tuple[int, str]]:
     """Running copies of what this service serves. `mhp node add`, `setup` and the service flags are a person at
     the keyboard, not the server, and are left alone."""
-    busy = re.compile(r"\bnode\s+(add|setup)\b|--(uninstall-service|service-status|check)\b")
+    busy = re.compile(r"\bnode\s+(add|setup|start|stop|restart|status)(\s|$)|--(uninstall-service|service-status|check)\b")
     return [(pid, cmd) for pid, cmd in find_processes(_verb(label)) if not busy.search(cmd)] if _verb(label) else []
 
 

@@ -231,6 +231,8 @@ def validate(pkg: DevicePackage, location: str | None = None) -> tuple[list[str]
     # config.schema.json: the questions `mhp node setup` asks
     from .node_setup import schema_problems
     err += schema_problems(pkg.dir)
+    from .usb_check import spec_problems
+    err += spec_problems(pkg.dir)
 
     # methods/ (SPEC 4.5): only on devices that declare a method-driven action, and only well-formed records
     from .methods import MethodStore

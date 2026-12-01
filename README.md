@@ -270,7 +270,17 @@ own. Add the second one under its own name:
 mhp node add cytiva-akta-avant --as akta-2
 ```
 
-`mhp node setup <name>` asks the questions again, including the name and the place.
+Everyday commands on an instrument PC:
+
+```bash
+mhp node status             # is it running, and connected to the gateway?
+mhp node restart            # or: mhp node stop, mhp node start
+mhp node setup blaze        # change an instrument's answers; part of its name is enough
+```
+
+Adding, pairing and restarting wait until the instruments answer and the gateway has accepted this PC, and say
+so. An instrument that is running a job, in use, or in a fault or e-stop is not restarted without `--force`.
+When a USB instrument is not found, setup says whether Windows has no driver for it or the wrong one.
 
 For an instrument not on the list, tell your agent *“Onboard my IKA hotplate. I have the manual.”* Guides:
 [Add an instrument](https://openmhp.com/add-a-device), [Lab nodes](https://openmhp.com/lab-nodes).

@@ -90,10 +90,10 @@ def node_parts() -> list[dict]:
         else:
             word = {True: "running", False: "stopped", None: "installed"}[st["running"]]
             out.append(part("background service", word, f"serves {short(root)}",
-                            None if st["running"] is not False else f"mhp node {short(root)} --install-service"))
+                            None if st["running"] is not False else "mhp node start"))
     elif folders:
         out.append(part("background service", "not installed", "the instruments are served only while a window runs mhp node",
-                        f"mhp node {short(root)} --install-service"))
+                        "mhp node start"))
     cfg = R.load_node_config()
     if cfg is not None:
         link = R.load_link() or {}

@@ -3,8 +3,8 @@
 ## What to install
 
 - LAN: nothing beyond `pip install -U openmhp`; `tcp://<ip>:5555` is opened as a plain socket.
-- USB: `pip install pyvisa pyvisa-py pyusb` (USBTMC; on Linux a udev rule for vendor 0x1AB1,
-  on Windows NI-VISA or a libusb driver via Zadig). The resource is what pyvisa lists,
+- USB: `pip install pyvisa pyvisa-py pyusb libusb-package` (USBTMC; on Linux a udev rule for vendor 0x1AB1,
+  on Windows NI-VISA, or the WinUSB driver via Zadig). The resource is what pyvisa lists,
   `USB0::0x1AB1::0x04CE::DS1ZA...::INSTR`.
 - Runs from Linux, macOS or Windows.
 

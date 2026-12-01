@@ -152,7 +152,7 @@ def test_mhp_status_says_what_this_machine_is_and_what_to_do_next():
     doc = json.loads(r.stdout)
     assert r.returncode == 1 and "instrument PC" in doc["roles"], doc
     nexts = [p["next"] for p in doc["todo"]]
-    assert "mhp node setup globalfia-flopro-sampler" in nexts and any("--install-service" in n for n in nexts), nexts
+    assert "mhp node setup globalfia-flopro-sampler" in nexts and "mhp node start" in nexts, nexts
     r = subprocess.run([*cli, "status"], capture_output=True, text=True, env=env)
     assert "next: mhp node setup globalfia-flopro-sampler" in r.stdout and "thing(s) to do" in r.stdout, r.stdout
 

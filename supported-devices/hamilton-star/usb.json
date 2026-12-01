@@ -1,0 +1,6 @@
+{
+  "vendor_ids": [
+    "08af"
+  ],
+  "fix": "Use Zadig to give the STAR the WinUSB driver (needs an administrator; VENUS then no longer finds it until its own driver is put back)."
+}

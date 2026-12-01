@@ -86,6 +86,7 @@ def main(argv=None):
     ap.add_argument("--yes", action="store_true", help="(node add|setup) ask nothing: take defaults and --set values, say what is still missing")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="(node add|setup) answer a config question from the command line; repeatable")
     ap.add_argument("--all", action="store_true", help="(node add|setup) also ask the advanced questions")
+    ap.add_argument("--force", action="store_true", help="(node stop|restart) even while an instrument is working")
     ap.add_argument("--no-pip", action="store_true", help="(node add|setup) do not install the vendor client; name it instead")
     ap.add_argument("--as", dest="as_id", metavar="NAME", help="(node add) add the package under this name, e.g. a second ÄKTA on the same PC: mhp node add cytiva-akta-avant --as akta-2")
     ap.add_argument("--from", dest="from_", metavar="FOLDER|ARCHIVE", help="(node add) take the package from a local checkout, a copied folder or a .tar.gz instead of downloading it")
@@ -144,6 +145,12 @@ def main(argv=None):
                 return r
             a.verb, a.args, a.check = r.split(":", 1)[1], [], False
 
+        elif a.verb in ("start", "stop", "restart"):      # mhp node stop | start | restart [<packages-dir>]
+            from . import node_control
+            return node_control.main(a.verb, a.args, base=a.http, force=a.force)
+        elif a.verb == "status":            # the same as --service-status
+            a.service_status, a.verb = True, None
+
         if a.uninstall_service:
             r = svc.uninstall()
             for step in r["steps"]:
@@ -195,17 +202,28 @@ def main(argv=None):
                 return 1
             print(f"joined gateway {cfg['gateway']} as '{cfg['name']}'; saved to {R.NODE_FILE}", file=sys.stderr)
             if not a.install_service:
+                from . import node_control as NC
                 rec = svc.installed_record() or {}
-                r = svc.restart(rec.get("folder") or root, int(rec.get("http") or base))
+                at, first = Path(rec.get("folder") or root), int(rec.get("http") or base)
+                if not NC.may_stop(at, first, a.force):
+                    print("Paired. The node connects to the gateway after:  mhp node restart", file=sys.stderr)
+                    return 1
+                NC.link_reset()
+                r = svc.restart(at, first)
                 for step in r.get("steps", []):
                     print(f"  {step}", file=sys.stderr)
                 print("the background service restarted and now serves these instruments through the gateway too."
                       if r["ok"] else f"FAILED to restart the service: {r.get('error') or 'see above'}", file=sys.stderr)
-                return 0 if r["ok"] else 1
+                return 0 if r["ok"] and NC.verify(at, first) else 1
 
         if a.install_service or a.dry_run_service:
             # already installed: reinstall AND restart, so an update or new packages take effect now
             again = not a.dry_run_service and svc.status()["installed"]
+            from . import node_control as NC
+            if not a.dry_run_service:
+                if not NC.may_stop(root, base, a.force):
+                    return 1
+                NC.link_reset()
             r = svc.restart(root, base) if again else svc.install(root, base, dry_run=a.dry_run_service)
             print(f"--- {r['path']} ---", file=sys.stderr)
             print(r["content"], file=sys.stderr)
@@ -215,7 +233,8 @@ def main(argv=None):
                 print(f"dry run: nothing written. Command it would run at login/boot:\n  {' '.join(svc._command(root, base))}", file=sys.stderr)
             elif r["ok"]:
                 print(f"installed. {r.get('note', '')}", file=sys.stderr)
-                print(f"check any time with:  mhp node --service-status\nremove with:           mhp node --uninstall-service", file=sys.stderr)
+                print(f"check any time with:  mhp node status\nremove with:           mhp node --uninstall-service", file=sys.stderr)
+                return 0 if NC.verify(root, base) else 1
             else:
                 print(f"FAILED: {r.get('error') or 'see steps above'}", file=sys.stderr)
                 return 1
@@ -234,7 +253,7 @@ def main(argv=None):
                 print(f"  - {pr}", file=sys.stderr)
             again = "mhp node" + ("" if not a.verb and root == default_dir() else f" {short(root)}") + (f" --http {base}" if a.http else "")
             print(f"\nthen run again:  {again}", file=sys.stderr)
-            if a.check or any("port" in pr for pr in problems):
+            if a.check or any(pr.startswith("port ") for pr in problems) or len(problems) == len(folders):
                 return 1
         elif a.check:
             print(f"all {len(folders)} package(s) in {short(root)} are ready to serve on ports {base}..{base + len(folders) - 1}", file=sys.stderr)
@@ -244,7 +263,7 @@ def main(argv=None):
         print(f"serving {len(folders)} package(s) from {root}, ports {base}..{base + len(folders) - 1}", file=sys.stderr)
         for i, folder in enumerate(folders):
             port = base + i
-            if any(folder.name in pr for pr in problems):
+            if any(pr.startswith(f"{folder.name}:") for pr in problems):
                 print(f"  {folder.name:24s} SKIPPED until it is set up (mhp node setup {folder.name})", file=sys.stderr)
                 continue
             try:
@@ -272,7 +291,7 @@ def main(argv=None):
         rec = svc.installed_record() or {}               # is THIS process the installed service?
         as_service = rec.get("folder") == str(root.resolve()) and rec.get("python") == sys.executable
         upgrade = U.node_upgrade_command(root, as_service=as_service)
-        relay_client = R.RelayClient(relay_cfg, drivers) if relay_cfg and drivers else None
+        relay_client = R.RelayClient(relay_cfg, drivers) if relay_cfg else None     # with none plugged in too: the PC is still seen
         if relay_client:
             relay_client.upgrade = upgrade
             relay_client.start()
