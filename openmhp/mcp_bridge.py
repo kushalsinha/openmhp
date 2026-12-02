@@ -31,6 +31,7 @@ from pathlib import Path
 import hmac
 import math
 import os
+import re
 import secrets
 import uuid
 
@@ -362,6 +363,11 @@ PROMPTS = {
 }
 
 
+# Plain ASCII decimals only: float() and int() also take '1_000', 'nan' and other scripts' digits.
+_NUMBER_TEXT = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
+_INTEGER_TEXT = re.compile(r"[+-]?[0-9]{1,18}")
+
+
 class Bridge:
     """The MCP host side. Trust model: the bridge (host) is trusted; the model is not. The model cannot approve
     confirm-gated operations: the bridge asks a person and binds the answer to the exact request, for direct tool
@@ -415,6 +421,59 @@ class Bridge:
         self._pin_packages()
 
     # ---- tools ------------------------------------------------------------
+    def _declared_spec(self, dev, kind: str, name) -> dict:
+        """One setting's or action's entry in the device's descriptor, asked for on each call so a reloaded package
+        is never read from memory. Best effort: {} means no coercion, and the device's own refusal stands."""
+        if not isinstance(name, str) or not name:
+            return {}
+        try:
+            out = dev.call("device/describe", {"select": {kind: [name]}})
+        except Exception:                                  # noqa: BLE001
+            return {}
+        for s in out.get(kind) or []:
+            if isinstance(s, dict) and s.get("name") == name:
+                return s
+        return {}
+
+    @staticmethod
+    def _coerce_value(typ: str, v):
+        """Bring a client-supplied value to its declared type when the form is unambiguous. Anything questionable
+        passes through untouched, so the device gates still raise their own precise errors."""
+        if typ == "array":
+            if not isinstance(v, str):
+                return v
+            text = v.strip()
+            if text.startswith("["):
+                try:
+                    parsed = json.loads(text)
+                except (ValueError, RecursionError):
+                    return v
+                return parsed if isinstance(parsed, list) else v
+            # one plain item is a one-item list; text that could be several items is not guessed at
+            return [text] if text and not re.search(r"[\s,;|\[\]{}\"']", text) else v
+        if v is None or isinstance(v, (dict, list)):
+            return v
+        if typ == "number":
+            if isinstance(v, str) and _NUMBER_TEXT.fullmatch(v.strip()):
+                return float(v)
+            return v                          # numbers pass; a bool stays wrong on purpose
+        if typ == "integer":
+            if isinstance(v, str) and _INTEGER_TEXT.fullmatch(v.strip()):
+                return int(v)
+            return v
+        if typ == "boolean":
+            if isinstance(v, str):
+                return {"true": True, "false": False}.get(v.strip().lower(), v)
+            if isinstance(v, int) and v in (0, 1):
+                return bool(v)
+            return v
+        if typ == "string":
+            if isinstance(v, bool):
+                return "true" if v else "false"
+            if isinstance(v, (int, float)) and abs(v) < 1e15:     # beyond this the digits are not the sender's (nan too)
+                return str(int(v)) if v == int(v) else str(v)
+        return v
+
     def call_tool(self, name: str, a: dict):
         lab = self.lab
         if name == "mhp_find":
@@ -454,13 +513,23 @@ class Bridge:
                 p["select"] = a["select"]
             return dev.call("device/describe", p)
         if name == "mhp_read":
-            return dev.call("signals/read", {"names": a["names"]} if a.get("names") else {})
+            names = a.get("names")
+            if isinstance(names, str):
+                names = [names]                  # a bare signal name is not a character list
+            return dev.call("signals/read", {"names": names} if names else {})
         if name == "mhp_write":                  # any model-supplied `approved` is ignored
             if self.write_face == "wrapped":
                 return self._write_wrapped(dev, a)
-            return dev.call("settings/write", {"name": a.get("name"), "value": a.get("value"), "dryRun": a.get("dryRun") is True})
+            value = self._coerce_value(self._declared_spec(dev, "settings", a.get("name")).get("type"), a.get("value"))
+            return dev.call("settings/write", {"name": a.get("name"), "value": value, "dryRun": a.get("dryRun") is True})
         if name == "mhp_invoke":
-            req = {"name": a.get("name"), "params": a.get("params") or {}, "dryRun": a.get("dryRun") is True}
+            params = a.get("params") or {}
+            if isinstance(params, dict) and params:
+                declared = self._declared_spec(dev, "actions", a.get("name")).get("params")
+                specs = declared if isinstance(declared, dict) else {}
+                params = {k: self._coerce_value(specs[k].get("type"), v) if isinstance(specs.get(k), dict) else v
+                          for k, v in params.items()}
+            req = {"name": a.get("name"), "params": params, "dryRun": a.get("dryRun") is True}
             for k in ("method", "project", "compound"):        # a saved method in place of params; provenance for the run
                 if a.get(k):
                     req[k] = a[k]
